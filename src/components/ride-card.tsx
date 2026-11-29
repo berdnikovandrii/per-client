@@ -2,14 +2,14 @@
 // `lead` is the ride that matters most on the screen (gold hairline); `route` draws pickup and drop-off on a rail.
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { dayLabel, money, paymentDue, shortAddress, STATUS, timeLabel, type Ride, type RideStatus } from '../lib/api';
+import { dayLabel, hasArrived, money, paymentDue, shortAddress, statusOf, timeLabel, type Ride, type RideStatus } from '../lib/api';
 import { Card, Pill, RouteRail, Tap, type Tone } from './ui';
 import { C, SERIF } from '../theme';
 
 export const STATUS_TONE: Record<RideStatus, Tone> = { requested: 'gold', confirmed: 'green', on_the_way: 'blue', on_board: 'blue', completed: 'neutral', cancelled: 'red' };
 
 export default function RideCard({ ride, onPress, lead, route }: { ride: Ride; onPress: () => void; lead?: boolean; route?: boolean }) {
-  const s = STATUS[ride.status];
+  const s = statusOf(ride);
   const [railHeight, setRailHeight] = useState(0);
   const from = shortAddress(ride.pickup);
   const to = ride.dropoff ? shortAddress(ride.dropoff) : '';
@@ -34,7 +34,7 @@ export default function RideCard({ ride, onPress, lead, route }: { ride: Ride; o
           <Text style={styles.line} numberOfLines={2}>{from}{to ? ` → ${to}` : ''}</Text>
         )}
         <View style={styles.tags}>
-          <Pill label={s.label} tone={STATUS_TONE[ride.status]} live={ride.status === 'confirmed' || ride.status === 'on_the_way' || ride.status === 'on_board'} />
+          <Pill label={s.label} tone={hasArrived(ride) ? 'green' : STATUS_TONE[ride.status]} live={ride.status === 'confirmed' || ride.status === 'on_the_way' || ride.status === 'on_board'} />
           {ride.paid ? (
             <Pill label="Paid" tone="green" />
           ) : paymentDue(ride) ? (

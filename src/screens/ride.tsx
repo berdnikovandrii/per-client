@@ -11,7 +11,7 @@ import Icon from '../components/icon';
 import { Card, GhostButton, GoldButton, haptic, Label, Pill, reduceMotion, Rise, RouteRail, T, Tap } from '../components/ui';
 import {
   agoLabel, cancelRequest, emailReceipt, isAirportText, money, money2, PHONE, PHONE_TEL, payUrl, rate, receipt, receiptText, REVIEW_URL, rideText,
-  STATUS, timeLabel, whenLabel, type Ride, type RideStatus,
+  hasArrived, statusOf, timeLabel, whenLabel, type Ride, type RideStatus,
 } from '../lib/api';
 import { addRideToCalendar, calendarAvailable } from '../lib/calendar';
 import { shareText, webConfirm } from '../lib/layout';
@@ -50,7 +50,8 @@ export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embe
   useEffect(() => {
     Animated.timing(fill, { toValue: 1, duration: 1200, delay: 300, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
   }, [fill, ride.status]);
-  const s = STATUS[ride.status];
+  const s = statusOf(ride);
+  const arrived = hasArrived(ride);
   const at = STEPS.findIndex((x) => x.key === ride.status);
   const chauffeurLine = [ride.car, ride.plate].filter(Boolean).join(' · ');
   // a booking with several cars lists every chauffeur; one car keeps the single card
@@ -64,7 +65,7 @@ export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embe
   const car = moving ? ride.location : null;
   // the arrival time counts only for the leg the ride is on, and not long after it has passed
   const etaLeg = ride.status === 'on_board' ? 'dropoff' : 'pickup';
-  const eta = car && ride.eta && ride.eta.to === etaLeg && ride.eta.at ? ride.eta : null;
+  const eta = !arrived && car && ride.eta && ride.eta.to === etaLeg && ride.eta.at ? ride.eta : null;
 
   // while the ride is under way: a fresh position every 12 s, and "updated … ago" kept true in between
   const [now, setNow] = useState(() => Date.now());
@@ -205,7 +206,7 @@ export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embe
             </View>
             <View style={styles.steps}>
               {STEPS.map((step, i) => (
-                <Text key={step.key} style={[styles.step, i === at && styles.stepOn]} numberOfLines={1}>{step.label}</Text>
+                <Text key={step.key} style={[styles.step, i === at && styles.stepOn]} numberOfLines={1}>{arrived && step.key === 'on_the_way' ? 'Arrived' : step.label}</Text>
               ))}
             </View>
             <Text style={styles.note}>{s.note}</Text>

@@ -76,6 +76,8 @@ export type Ride = {
   vehicles?: RideVehicle[] | null;
   stage: string | null;
   stage_at: string | null;
+  /** the chauffeur has reached the pickup and the rider is not on board yet (2026-11-29) */
+  arrived_at?: string | null;
   /** where the car is — only while the chauffeur is on the way or the rider is on board */
   location: { lat: number; lng: number; heading: number | null; at: string } | null;
   /** when the car gets there, with live traffic: to the pickup while on the way, to the drop-off once on board */
@@ -265,6 +267,20 @@ export const STATUS: Record<RideStatus, { label: string; color: string; soft: st
   completed: { label: 'Completed', color: '#D8D4CB', soft: 'rgba(255,255,255,0.08)', note: 'Thank you for riding with us.' },
   cancelled: { label: 'Cancelled', color: '#FF9A8F', soft: 'rgba(255,120,105,0.13)', note: 'This ride is not booked.' },
 };
+
+/** The chauffeur is at the pickup, waiting. */
+export const hasArrived = (r: Ride) => r.status === 'on_the_way' && !!r.arrived_at;
+
+/** What the rider reads about the ride right now: the status, or "arrived" once the car is at the pickup. */
+export function statusOf(r: Ride) {
+  if (!hasArrived(r)) return STATUS[r.status];
+  return {
+    label: 'Chauffeur has arrived',
+    color: '#8FE0B0',
+    soft: 'rgba(111,207,151,0.14)',
+    note: isAirportText(r.pickup) ? 'Your chauffeur is at the airport and will meet you at the pickup area.' : 'Your chauffeur is waiting at the pickup.',
+  };
+}
 
 export const isUpcoming = (r: Ride, now = Date.now()) =>
   r.status !== 'cancelled' && r.status !== 'completed' && (!r.ride_datetime || new Date(r.ride_datetime).getTime() > now - 3 * 3_600_000);

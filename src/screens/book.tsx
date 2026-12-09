@@ -11,7 +11,7 @@ import Icon from '../components/icon';
 import { Card, Field, GoldButton, haptic, Medal, Rise, RouteRail, Segment, Stepper, T, Tap } from '../components/ui';
 import { trackBooking } from '../lib/analytics';
 import { book, money, PHONE, type Booking, type Me } from '../lib/api';
-import { estimate, INCLUDED, isAirportPlace, VEHICLES, type VehicleKey } from '../lib/estimate';
+import { BY_HAND_FROM, estimate, INCLUDED, isAirportPlace, suvsFor, VEHICLES, type VehicleKey } from '../lib/estimate';
 import { CAR_PHOTO } from '../lib/photos';
 import { supabase } from '../lib/supabase';
 import Login from './login';
@@ -78,7 +78,18 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
     () => estimate({ pickup, dropoff, stops, tripType, hours: tripType === 'Hourly' ? shownHours : null, vehicle, passengers }),
     [pickup, dropoff, stops, tripType, shownHours, vehicle, passengers]
   );
-  const seats = VEHICLES.find((v) => v.key === vehicle)!.seats;
+  // What a group is told under "Passengers" (Andrii, 2026-12-08) — the same words as the website form
+  const airportGroup = [pickup, dropoff, ...stops].some(isAirportPlace);
+  const groupNote =
+    passengers >= BY_HAND_FROM
+      ? 'For 15 or more passengers we put together the right vehicles and confirm the price.'
+      : vehicle === 'Sprinter'
+        ? ''
+        : passengers >= 8
+          ? `One SUV seats up to 6, so your group rides in ${suvsFor(passengers)} black SUVs. The price is for all of them together.${airportGroup ? ' The Sprinter Party Bus does not do airport pickups or drop-offs.' : ' Or choose the Sprinter Party Bus below: up to 14, by the hour.'}`
+          : passengers === 7
+            ? '7 passengers ride in one large SUV with 7 seats, at the same price. Luggage room is smaller, so tell us your bags in the note.'
+            : '';
   // The Sprinter Party Bus does not do airport rides (Andrii, 2026-11-22): with an airport anywhere on the route
   // it cannot be picked, and a Sprinter picked earlier goes back to the SUV
   const airportRide = [pickup, dropoff, ...stops].some(isAirport);
@@ -240,7 +251,7 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
             label="Passengers"
             value={passengers}
             min={1}
-            max={14}
+            max={99}
             style={{ flex: 1 }}
             onChange={(n) => {
               setPassengers(n);
@@ -249,7 +260,7 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
           />
         </View>
         {picking === 'when' ? <WhenPicker value={when} onChange={setWhen} min={new Date()} onDone={() => setPicking('')} /> : null}
-        {passengers > seats ? <Text style={styles.over}>More than {seats} for this car: we will send two SUVs{airportRide ? '' : ' or the Sprinter'} and confirm the price.</Text> : null}
+        {groupNote ? <Text style={styles.over}>{groupNote}</Text> : null}
         {tripType === 'Round trip' && (
           <>
             <WhenField label="Return" value={back} onChange={setBack} min={when} open={picking === 'back'} onToggle={() => setPicking((p) => (p === 'back' ? '' : 'back'))} />

@@ -16,6 +16,12 @@ export const isAirportPlace = (t: string) => /airport|\(san\)|\(lax\)|\bcbx\b/i.
 
 const SPRINTER = { first: 180, after: 160, firstHours: 5, min: 4 };
 
+/** Groups (Andrii, 2026-12-08): up to 6 ride in one SUV; exactly 7 in one large SUV with 7 seats at the same price;
+ *  8 and more in several SUVs, 6 in each. The website form, the CRM auto-quote and the voice assistant count the same way. */
+export const suvsFor = (passengers: number) => (passengers <= 7 ? 1 : Math.ceil(passengers / 6));
+/** From this many passengers dispatch puts the vehicles together by hand: no price is shown. */
+export const BY_HAND_FROM = 15;
+
 export function estimate(o: {
   pickup: string;
   dropoff: string;
@@ -27,6 +33,7 @@ export function estimate(o: {
 }): Estimate | null {
   const custom = (basis: string): Estimate => ({ amount: null, title: 'Custom quote', basis });
 
+  if (o.passengers >= BY_HAND_FROM) return custom('For 15 or more passengers we put together the right vehicles and confirm the price.');
   if (o.vehicle === 'Sprinter') {
     if (o.tripType !== 'Hourly') return custom('The Sprinter is booked by the hour. We will send you the price for this trip.');
     const h = Math.max(SPRINTER.min, o.hours || SPRINTER.min);
@@ -37,11 +44,8 @@ export function estimate(o: {
       basis: h > SPRINTER.firstHours ? `${SPRINTER.firstHours} h × $${SPRINTER.first} + ${h - SPRINTER.firstHours} h × $${SPRINTER.after}` : `${h} h × $${SPRINTER.first}/h`,
     };
   }
-  // the Sprinter Party Bus does not do airport rides (Andrii, 2026-11-22): a large group to an airport gets two SUVs
-  const airportRide = [o.pickup, o.dropoff, ...o.stops].some(isAirportPlace);
-  if (o.passengers > 6) {
-    return custom(airportRide ? 'For more than 6 passengers on an airport ride we send two SUVs. We will confirm the price.' : 'For more than 6 passengers we send two SUVs or the Sprinter. We will confirm the price.');
-  }
+  // the Sprinter Party Bus does not do airport rides (Andrii, 2026-11-22): a group to an airport rides in several SUVs
+  const cars = suvsFor(o.passengers);
   if (!o.pickup.trim() || (o.tripType !== 'Hourly' && !o.dropoff.trim())) return null;
 
   const s = suggestTripPrice({
@@ -54,7 +58,11 @@ export function estimate(o: {
     hours: o.hours,
   });
   if (!s) return custom('This route is priced individually. We reply with the exact price, usually within 15 minutes.');
-  return { amount: s.amount, title: s.roundTrip && o.tripType !== 'Round trip' ? 'Event package (round trip)' : 'Estimated flat rate', basis: s.basis };
+  return {
+    amount: s.amount * cars,
+    title: s.roundTrip && o.tripType !== 'Round trip' ? 'Event package (round trip)' : 'Estimated flat rate',
+    basis: cars > 1 ? `${cars} SUVs × $${s.amount} · ${s.basis}` : o.passengers === 7 ? `${s.basis} · one large SUV with 7 seats` : s.basis,
+  };
 }
 
 export const INCLUDED = 'Fuel and tolls included · gratuity not included · card payments +3.5%';

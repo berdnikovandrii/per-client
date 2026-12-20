@@ -33,7 +33,7 @@ const STAGE_NOTE: Record<string, string> = { on_my_way: 'On the way', picked_up:
 const BRANDS: Record<string, string> = { VISA: 'Visa', MASTERCARD: 'Mastercard', AMERICAN_EXPRESS: 'Amex', DISCOVER: 'Discover' };
 /** Whole minutes from now until the car gets there (negative once that time has passed). */
 const etaLeft = (iso: string, now: number) => Math.round((new Date(iso).getTime() - now) / 60_000);
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const clock = (iso: string) => timeLabel(iso); // San Diego time
 const brandName = (b: string | null) => (b ? BRANDS[b] || b.replace(/_/g, ' ') : 'Card');
 
 export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embedded }: Props) {

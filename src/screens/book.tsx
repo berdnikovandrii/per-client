@@ -7,6 +7,7 @@ import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AddressInput, { ADDRESS_DOT_Y, QuickPicks } from '../components/address-input';
 import { WhenField, WhenPicker } from '../components/when-input';
+import { fromWall, phoneIsElsewhere, toWall, wallNow } from '../lib/time';
 import Icon from '../components/icon';
 import { Card, Field, GoldButton, haptic, Medal, Rise, RouteRail, Segment, Stepper, T, Tap } from '../components/ui';
 import { trackBooking } from '../lib/analytics';
@@ -28,9 +29,9 @@ const EXTRAS = ['Child seat', GREET, 'Extra luggage', 'Pet on board'];
 const TRIPS: Booking['trip_type'][] = ['One way', 'Round trip', 'Hourly'];
 const isAirport = isAirportPlace;
 
-/** Next full half hour, at least 3 hours from now. */
+/** Next full half hour, at least 3 hours from now — on the San Diego clock (a wall Date, src/lib/time.ts). */
 function defaultWhen() {
-  const d = new Date(Date.now() + 3 * 3_600_000);
+  const d = toWall(Date.now() + 3 * 3_600_000);
   d.setMinutes(d.getMinutes() <= 30 ? 30 : 60, 0, 0);
   return d;
 }
@@ -60,6 +61,7 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
   const [askSignIn, setAskSignIn] = useState(false);
   const insets = useSafeAreaInsets();
   const [picking, setPicking] = useState<'' | 'when' | 'back'>('');
+  const elsewhere = useMemo(() => phoneIsElsewhere(), []);
   const [dropY, setDropY] = useState(0); // where the drop-off field starts: the route line ends at its dot
   // while the keyboard is up, the bottom bar shrinks to the price line so the form keeps its room
   const [typing, setTyping] = useState(false);
@@ -115,7 +117,7 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
     setError('');
     if (!pickup.trim()) return setError('Where should we pick you up?');
     if (tripType !== 'Hourly' && !dropoff.trim()) return setError('Where are you going?');
-    if (when.getTime() < Date.now() + 30 * 60_000) return setError(`For a ride this soon please call us at ${PHONE}.`);
+    if (fromWall(when).getTime() < Date.now() + 30 * 60_000) return setError(`For a ride this soon please call us at ${PHONE}.`);
     if (tripType === 'Round trip' && back.getTime() <= when.getTime()) return setError('The return must be after the pickup.');
     if (!name.trim()) return setError('Please add your name.');
     if (phone.replace(/\D/g, '').length < 10) return setError('Please add your mobile number, so the chauffeur can reach you.');
@@ -132,8 +134,9 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
         pickup: pickup.trim(),
         dropoff: dropoff.trim(),
         stops: stops.map((s) => s.trim()).filter(Boolean),
-        when: when.toISOString(),
-        return_when: tripType === 'Round trip' ? back.toISOString() : null,
+        // the wheel shows the San Diego clock; this is the real moment that clock reads the picked time
+        when: fromWall(when).toISOString(),
+        return_when: tripType === 'Round trip' ? fromWall(back).toISOString() : null,
         trip_type: tripType,
         hours: tripType === 'Hourly' ? shownHours : null,
         vehicle: VEHICLES.find((v) => v.key === vehicle)!.crm,
@@ -246,7 +249,7 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
         </Rise>
 
         <View style={styles.pair}>
-          <WhenField label="Pickup time" value={when} onChange={setWhen} min={new Date()} open={picking === 'when'} onToggle={() => setPicking((p) => (p === 'when' ? '' : 'when'))} style={{ flex: 1.55 }} />
+          <WhenField label="Pickup time" value={when} onChange={setWhen} min={wallNow()} open={picking === 'when'} onToggle={() => setPicking((p) => (p === 'when' ? '' : 'when'))} style={{ flex: 1.55 }} />
           <Stepper
             label="Passengers"
             value={passengers}
@@ -259,7 +262,11 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
             }}
           />
         </View>
-        {picking === 'when' ? <WhenPicker value={when} onChange={setWhen} min={new Date()} onDone={() => setPicking('')} /> : null}
+        {picking === 'when' ? <WhenPicker value={when} onChange={setWhen} min={wallNow()} onDone={() => setPicking('')} /> : null}
+        {/* every time is California's: said plainly to a rider whose phone is in another zone */}
+        <Text style={[styles.zone, elsewhere && styles.zoneLoud]}>
+          {elsewhere ? 'Your phone is in another time zone. Enter the pickup in San Diego time (Pacific).' : 'San Diego time (PT)'}
+        </Text>
         {groupNote ? <Text style={styles.over}>{groupNote}</Text> : null}
         {tripType === 'Round trip' && (
           <>
@@ -365,6 +372,8 @@ const styles = StyleSheet.create({
   addStopText: { color: C.goldText, fontSize: 14, fontWeight: '600' },
   pair: { flexDirection: 'row', gap: 12 },
   over: { ...T.small, color: C.goldText, marginTop: -8 },
+  zone: { ...T.small, color: C.muted, marginTop: -8 },
+  zoneLoud: { color: C.goldText, fontWeight: '600' },
   vehicle: { flex: 1, borderRadius: 18, overflow: 'hidden', backgroundColor: C.card, borderWidth: 1.5, borderColor: C.line, paddingBottom: 12 },
   vehicleOn: { borderColor: C.gold },
   vehiclePhoto: { width: '100%', height: 92, backgroundColor: C.cardHi },

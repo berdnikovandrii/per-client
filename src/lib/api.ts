@@ -2,6 +2,7 @@
 // client-login edge function (supabase/client_app.sql and supabase/functions/client-login in the CRM repo).
 // A rider has no direct table access.
 import { supabase } from './supabase';
+import { toWall, wallNow } from './time';
 import type { FlightStatus } from './flight';
 
 export const PHONE = '(619) 394-5340';
@@ -243,9 +244,8 @@ export function shortAddress(address?: string | null) {
   return parts.slice(0, 2).join(', ');
 }
 
-export function dayLabel(iso: string | null, now = new Date()) {
-  if (!iso) return 'No date yet';
-  const d = new Date(iso);
+/** "Today" / "Tomorrow" / "Fri, Dec 25" for a wall Date (a Date that reads the San Diego clock, src/lib/time.ts). */
+export function wallDayLabel(d: Date, now = wallNow()) {
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(d) - day(now)) / 86_400_000);
   if (diff === 0) return 'Today';
@@ -254,8 +254,15 @@ export function dayLabel(iso: string | null, now = new Date()) {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
+/** The day of a ride, in San Diego time whatever zone the phone is in. */
+export function dayLabel(iso: string | null, now: Date | number = Date.now()) {
+  if (!iso) return 'No date yet';
+  return wallDayLabel(toWall(iso), toWall(now));
+}
+
+/** "9:15 PM", San Diego time. */
 export const timeLabel = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
+  iso ? toWall(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
 
 export const whenLabel = (iso: string | null) => (iso ? `${dayLabel(iso)} · ${timeLabel(iso)}` : 'No date yet');
 

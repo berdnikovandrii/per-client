@@ -1,3 +1,4 @@
+import { toWall } from './time';
 // Flight status for screens (2026-11-05): one place that turns leads.flight_status into a label + colour,
 // so the flight card, the lead list and the desktop pipeline say the same thing.
 // (Copied from the CRM's src/lib/flight.ts — keep the two in step.)
@@ -56,11 +57,11 @@ export function normalizeFlight(raw: string | null | undefined) {
   return null;
 }
 
-/** "9:42 PM" in the phone's time zone; '' for no time. */
+/** "9:42 PM" in San Diego time, like every time in the app; '' for no time. */
 export function flightTime(iso?: string | null) {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? '' : toWall(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
 export const isLanded = (f: FlightStatus) => !!f.landedAt || /Landed|Arrived/i.test(f.status);

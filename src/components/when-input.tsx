@@ -5,14 +5,15 @@ import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import Icon from './icon';
 import { Rise, T, Tap } from './ui';
-import { dayLabel } from '../lib/api';
+import { wallDayLabel } from '../lib/api';
 import { C } from '../theme';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-/** "Tomorrow · 12:10 AM" */
-export const whenText = (d: Date) => `${dayLabel(d.toISOString())} · ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+/** "Tomorrow · 12:10 AM". The value is a wall Date: its clock is San Diego's (src/lib/time.ts), so the wheel and
+ *  this label show the pickup as it will be in California, whatever zone the phone is in. */
+export const whenText = (d: Date) => `${wallDayLabel(d)} · ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
 
 type FieldProps = { label: string; value: Date; onChange: (d: Date) => void; min?: Date; open: boolean; onToggle: () => void; style?: StyleProp<ViewStyle> };
 

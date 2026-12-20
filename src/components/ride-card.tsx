@@ -8,7 +8,7 @@ import { C, SERIF } from '../theme';
 
 export const STATUS_TONE: Record<RideStatus, Tone> = { requested: 'gold', confirmed: 'green', on_the_way: 'blue', on_board: 'blue', completed: 'neutral', cancelled: 'red' };
 
-export default function RideCard({ ride, onPress, lead, route }: { ride: Ride; onPress: () => void; lead?: boolean; route?: boolean }) {
+export default function RideCard({ ride, onPress, onHold, lead, route }: { ride: Ride; onPress: () => void; /** press and hold: the shortcuts */ onHold?: () => void; lead?: boolean; route?: boolean }) {
   const s = statusOf(ride);
   const [railHeight, setRailHeight] = useState(0);
   const from = shortAddress(ride.pickup);
@@ -16,7 +16,7 @@ export default function RideCard({ ride, onPress, lead, route }: { ride: Ride; o
   const when = `${dayLabel(ride.ride_datetime)}${ride.ride_datetime ? ` · ${timeLabel(ride.ride_datetime)}` : ''}`;
   const price = ride.price != null ? `${ride.price_final ? '' : '~'}${money(ride.price)}` : '';
   return (
-    <Tap onPress={onPress} style={styles.tap} accessibilityRole="button" accessibilityLabel={`${when}. ${from}${to ? ` to ${to}` : ''}. ${s.label}${price ? `. ${price}` : ''}`}>
+    <Tap onPress={onPress} onLongPress={onHold} delayLongPress={350} style={styles.tap} accessibilityRole="button" accessibilityHint={onHold ? 'Press and hold for shortcuts' : undefined} accessibilityLabel={`${when}. ${from}${to ? ` to ${to}` : ''}. ${s.label}${price ? `. ${price}` : ''}`}>
       <Card gold={lead} style={styles.card}>
         <View style={styles.top}>
           <Text style={[styles.when, lead && route && { fontSize: 26, lineHeight: 30 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{when}</Text>

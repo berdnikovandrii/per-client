@@ -2,7 +2,7 @@
 // and — after the ride — a rating and "Book again". While the chauffeur is on the way or the rider is on board,
 // the car is on a map and the screen asks for a fresh position every 12 seconds.
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Easing, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FlightCard from '../components/flight-card';
@@ -109,15 +109,40 @@ export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embe
       setBusy('');
     }
   }
+  // No "Are you sure?": the request is cancelled five seconds after the tap, and "Undo" stops it (2026-12-20).
+  // Leaving the screen in those seconds cancels at once — the rider did ask for it.
+  const [leaving, setLeaving] = useState(false);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leaveNow = useRef<() => void>(() => {});
+  leaveNow.current = () => void cancelRequest(ride.id).then(() => onChanged()).catch(() => {});
+  useEffect(
+    () => () => {
+      if (!leaveTimer.current) return;
+      clearTimeout(leaveTimer.current);
+      leaveTimer.current = null;
+      leaveNow.current();
+    },
+    []
+  );
   function cancel() {
     if (Platform.OS === 'web') {
       if (webConfirm('Cancel this request? It has not been confirmed yet, so there is no charge.')) void doCancel();
       return;
     }
-    Alert.alert('Cancel this request?', 'It has not been confirmed yet, so there is no charge.', [
-      { text: 'Keep it', style: 'cancel' },
-      { text: 'Cancel request', style: 'destructive', onPress: doCancel },
-    ]);
+    if (leaveTimer.current) return;
+    setError('');
+    setLeaving(true);
+    leaveTimer.current = setTimeout(() => {
+      leaveTimer.current = null;
+      setLeaving(false);
+      void doCancel();
+    }, 5000);
+  }
+  function keep() {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    leaveTimer.current = null;
+    setLeaving(false);
+    haptic.select();
   }
 
   /** Card payment inside the app: the open Square invoice, or a new one made right now. */
@@ -172,12 +197,14 @@ export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embe
     if (!stars) return;
     setBusy('rate');
     setError('');
+    // the thank-you shows at once; if saving fails the stars come back with the reason
+    haptic.success();
+    setRated(true);
     try {
       await rate(ride.id, stars, comment.trim());
-      haptic.success();
-      setRated(true);
       onChanged();
     } catch (e) {
+      setRated(false);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy('');
@@ -513,7 +540,16 @@ export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embe
           <GhostButton label="Text us" icon="message" style={{ flex: 1 }} onPress={() => open(`sms:${PHONE_TEL}`)} />
         </View>
         {ride.status === 'requested' && ride.booked_in_app ? (
-          <GhostButton label="Cancel this request" tone="danger" busy={busy === 'cancel'} onPress={cancel} style={{ backgroundColor: 'transparent', borderColor: 'transparent' }} />
+          leaving ? (
+            <View style={styles.undoBar} accessibilityLiveRegion="polite">
+              <Text style={styles.undoText}>Cancelling this request…</Text>
+              <Tap onPress={keep} hitSlop={10} style={styles.undoTap} accessibilityRole="button" accessibilityLabel="Undo: keep this request">
+                <Text style={styles.undoGo}>Undo</Text>
+              </Tap>
+            </View>
+          ) : (
+            <GhostButton label="Cancel this request" tone="danger" busy={busy === 'cancel'} onPress={cancel} style={{ backgroundColor: 'transparent', borderColor: 'transparent' }} />
+          )
         ) : ride.status === 'confirmed' ? (
           <Text style={styles.footNote}>To change or cancel a confirmed ride, call or text us. Pickup {timeLabel(ride.ride_datetime)}.</Text>
         ) : null}
@@ -541,6 +577,10 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  undoBar: { height: 52, borderRadius: 26, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 20, paddingRight: 8, backgroundColor: C.redSoft, borderWidth: 1, borderColor: C.line },
+  undoText: { fontSize: 15, color: C.red, fontWeight: '600' },
+  undoTap: { height: 36, paddingHorizontal: 18, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: C.raised },
+  undoGo: { fontSize: 15, fontWeight: '700', color: C.ink },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 22, paddingBottom: 10 },
   when: { flex: 1, ...SERIF, fontSize: 34, lineHeight: 44, letterSpacing: -0.3, color: C.ink },
   close: { height: 44, justifyContent: 'center', paddingHorizontal: 4 },

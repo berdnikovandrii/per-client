@@ -1,18 +1,38 @@
 // My rides: what is coming up, and what is behind — one switch between the two.
 import { useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActionSheetIOS, Alert, FlatList, Platform, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import RideCard from '../components/ride-card';
-import { GoldButton, Medal, Rise, Segment, T, Tap } from '../components/ui';
-import { isUpcoming, paymentDue, type Ride } from '../lib/api';
+import { GoldButton, haptic, Medal, RideBones, Rise, Segment, T, Tap } from '../components/ui';
+import { dayLabel, isUpcoming, paymentDue, shortAddress, timeLabel, type Ride } from '../lib/api';
+import { addRideToCalendar, calendarAvailable } from '../lib/calendar';
 import { C, TAB_SPACE } from '../theme';
 
-type Props = { rides: Ride[]; refreshing: boolean; onRefresh: () => void; onOpen: (r: Ride) => void; onBook: () => void; /** not signed in: offer to */ onSignIn?: () => void; /** website layout: the ride shown beside the list */ selectedId?: number };
+type Props = { rides: Ride[]; /** the first load is still running: show outlines, not "No rides yet" */ loading?: boolean; refreshing: boolean; onRefresh: () => void; onOpen: (r: Ride) => void; onBook: () => void; /** shortcut on a held card */ onBookAgain?: (r: Ride) => void; /** not signed in: offer to */ onSignIn?: () => void; /** website layout: the ride shown beside the list */ selectedId?: number };
 
 const VIEWS = ['Upcoming', 'Past'] as const;
 
-export default function RidesScreen({ rides, refreshing, onRefresh, onOpen, onBook, onSignIn, selectedId }: Props) {
+export default function RidesScreen({ rides, loading, refreshing, onRefresh, onOpen, onBook, onBookAgain, onSignIn, selectedId }: Props) {
   const insets = useSafeAreaInsets();
+  // Press and hold a ride: the things people do most, without opening it (iPhone)
+  const hold = (r: Ride) => {
+    const actions: { label: string; run: () => void }[] = [{ label: 'Open ride', run: () => onOpen(r) }];
+    if (onBookAgain) actions.push({ label: 'Book this route again', run: () => onBookAgain(r) });
+    if (calendarAvailable && r.ride_datetime && isUpcoming(r)) {
+      actions.push({ label: 'Add to calendar', run: () => void addRideToCalendar(r).then((m) => Alert.alert('Calendar', m)).catch(() => Alert.alert('Calendar', 'Could not add the ride to your calendar.')) });
+    }
+    haptic.select();
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: `${dayLabel(r.ride_datetime)}${r.ride_datetime ? ` · ${timeLabel(r.ride_datetime)}` : ''}`,
+        message: `${shortAddress(r.pickup)}${r.dropoff ? ` → ${shortAddress(r.dropoff)}` : ''}`,
+        options: [...actions.map((a) => a.label), 'Cancel'],
+        cancelButtonIndex: actions.length,
+        userInterfaceStyle: 'dark',
+      },
+      (i) => actions[i]?.run()
+    );
+  };
   const t = (r: Ride) => new Date(r.ride_datetime || r.created_at).getTime();
   const upcoming = rides.filter((r) => isUpcoming(r)).sort((a, b) => t(a) - t(b));
   const past = rides.filter((r) => !isUpcoming(r)).sort((a, b) => t(b) - t(a));
@@ -29,7 +49,7 @@ export default function RidesScreen({ rides, refreshing, onRefresh, onOpen, onBo
       keyExtractor={(r) => String(r.id)}
       renderItem={({ item, index }) => (
         <Rise key={`${shown}:${item.id}`} delay={Math.min(index, 5) * 70}>
-          <RideCard ride={item} lead={selectedId != null ? item.id === selectedId : shown === 'Upcoming' && index === 0} onPress={() => onOpen(item)} />
+          <RideCard ride={item} lead={selectedId != null ? item.id === selectedId : shown === 'Upcoming' && index === 0} onPress={() => onOpen(item)} onHold={Platform.OS === 'ios' ? () => hold(item) : undefined} />
         </Rise>
       )}
       contentContainerStyle={{ paddingTop: insets.top + 14, paddingHorizontal: 20, paddingBottom: TAB_SPACE + insets.bottom, flexGrow: 1 }}
@@ -47,7 +67,13 @@ export default function RidesScreen({ rides, refreshing, onRefresh, onOpen, onBo
         </View>
       }
       ListEmptyComponent={
-        rides.length > 0 ? (
+        loading ? (
+          <View>
+            <RideBones />
+            <RideBones />
+            <RideBones />
+          </View>
+        ) : rides.length > 0 ? (
           <View style={styles.none}>
             <Text style={styles.noneText}>{shown === 'Upcoming' ? 'Nothing booked ahead.' : 'No past rides yet.'}</Text>
             {shown === 'Upcoming' ? <GoldButton label="Book a ride" arrow onPress={onBook} style={{ alignSelf: 'stretch', marginTop: 20 }} /> : null}

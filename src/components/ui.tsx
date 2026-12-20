@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, TextInput, View,
-  type PressableProps, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
+  type DimensionValue, type PressableProps, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -164,6 +164,40 @@ const ghost = StyleSheet.create({
   text: { fontSize: 14, fontWeight: '600', color: C.ink },
 });
 
+/** A grey block that breathes while the real thing loads: the screen keeps its shape instead of showing a spinner. */
+export function Bone({ w, h = 14, r = 7, style }: { w?: DimensionValue; h?: number; r?: number; style?: StyleProp<ViewStyle> }) {
+  const o = useRef(new Animated.Value(0.5)).current;
+  useEffect(() => {
+    if (reduceMotion()) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(o, { toValue: 1, duration: 750, easing: Easing.inOut(Easing.quad), useNativeDriver: NATIVE }),
+        Animated.timing(o, { toValue: 0.5, duration: 750, easing: Easing.inOut(Easing.quad), useNativeDriver: NATIVE }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [o]);
+  return <Animated.View style={[{ width: w, height: h, borderRadius: r, backgroundColor: C.raised, opacity: o }, style]} />;
+}
+
+/** The outline of a ride card, shown while the rides load. */
+export function RideBones() {
+  return (
+    <View style={[card.base, card.plain, { gap: 14, marginBottom: 12 }]} accessibilityLabel="Loading">
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <Bone w="58%" h={24} r={8} />
+        <Bone w={54} h={18} />
+      </View>
+      <Bone w="82%" />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Bone w={92} h={26} r={13} />
+        <Bone w={64} h={26} r={13} />
+      </View>
+    </View>
+  );
+}
+
 /** A card. `gold` is the one that matters most on the screen: soft gradient and a gold hairline. */
 export function Card({ gold: isGold, style, children }: { gold?: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   if (isGold) {
@@ -177,7 +211,7 @@ export function Card({ gold: isGold, style, children }: { gold?: boolean; style?
 }
 
 const card = StyleSheet.create({
-  base: { borderRadius: 22, padding: 18, borderWidth: 1 },
+  base: { borderRadius: 22, borderCurve: 'continuous', padding: 18, borderWidth: 1 },
   plain: { backgroundColor: C.cardLo, borderColor: C.line },
   gold: { borderColor: C.goldLine },
 });

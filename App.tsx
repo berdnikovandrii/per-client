@@ -4,8 +4,8 @@
 // Sign in with an email code, book a ride with the price up front, follow it (status, chauffeur, car, flight),
 // pay the Square invoice, get a push when it is confirmed or the chauffeur is on the way. Same database as
 // PER CRM and PER Driver, reached only through the client_* functions (supabase/client_app.sql in the CRM repo).
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, AppState, Modal, Platform, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { ActivityIndicator, Animated, AppState, Modal, Platform, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import { CormorantGaramond_600SemiBold, useFonts } from '@expo-google-fonts/cormorant-garamond';
@@ -22,7 +22,8 @@ import RideScreen from './src/screens/ride';
 import BookScreen, { type Prefill } from './src/screens/book';
 import AccountScreen, { GuestAccount } from './src/screens/account';
 import Icon, { type IconName } from './src/components/icon';
-import { GoldButton, Medal, NATIVE, reduceMotion, T, Tap } from './src/components/ui';
+import { Bone, GoldButton, haptic, Medal, NATIVE, reduceMotion, RideBones, T, Tap } from './src/components/ui';
+import { forgetSaved, readSaved, writeSaved } from './src/lib/saved';
 import { C } from './src/theme';
 import { Column, Dialog, useDesktop } from './src/lib/layout';
 import { Backdrop, DesktopAccount, DesktopHome, DesktopRides, TopNav } from './src/screens/desktop';
@@ -47,6 +48,22 @@ function Fade({ children }: { children: ReactNode }) {
   return <Animated.View style={{ flex: 1, opacity: v }}>{children}</Animated.View>;
 }
 
+/** The icon of a tab gives a small jump when the tab is chosen. */
+function Bounce({ on, children }: { on: boolean; children: ReactNode }) {
+  const s = useRef(new Animated.Value(1)).current;
+  const was = useRef(on);
+  useEffect(() => {
+    const chosen = on && !was.current;
+    was.current = on;
+    if (!chosen || reduceMotion()) return;
+    Animated.sequence([
+      Animated.timing(s, { toValue: 1.22, duration: 110, useNativeDriver: NATIVE }),
+      Animated.spring(s, { toValue: 1, speed: 14, bounciness: 14, useNativeDriver: NATIVE }),
+    ]).start();
+  }, [on, s]);
+  return <Animated.View style={{ transform: [{ scale: s }] }}>{children}</Animated.View>;
+}
+
 /** Nobody is signed in: the app still works, with empty lists and a sign-in step when a request is sent. */
 const GUEST: Me = { id: 0, email: '', name: null, phone: null, places: [], ref_code: null, referrals: 0, referral_offer: null, demo: false };
 
@@ -58,11 +75,24 @@ function Main({ session }: { session: Session | null }) {
   const [signIn, setSignIn] = useState(false);
   const [me, setMe] = useState<Me | null | undefined>(userId ? undefined : GUEST); // undefined = loading
   const [rides, setRides] = useState<Ride[]>([]);
+  // The rides have arrived at least once (from the server, or the copy saved on the phone): until then the list
+  // shows outlines instead of "No rides yet"
+  const [loaded, setLoaded] = useState(false);
+  const fresh = useRef(false); // the server has answered: a saved copy must not replace it
+  const meNow = useRef<Me | null | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>('home');
+  // The three screens stand side by side: swipe left or right to move between them (2026-12-20)
+  const pager = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [pageW, setPageW] = useState(0);
+  const [pageH, setPageH] = useState(0);
+  const page = { width: pageW, height: pageH }; // each screen gets the whole window of the row, so it scrolls by itself
+  const heading = useRef<number | null>(null); // a tap on the tab bar is scrolling there: pages passed on the way do not count
+  const pageX = useRef(0);
   const [open, setOpen] = useState<Ride | null>(null);
   const [booking, setBooking] = useState<Prefill | null>(null);
   const pushDone = useRef(false);
+  const lastUser = useRef<string | null>(null);
   // The website layout (a computer's browser): the booking form lives on the first page instead of a sheet,
   // and a ride opens beside the list on My rides. `form.key` restarts the form with a new prefill.
   const desktop = useDesktop();
@@ -83,8 +113,12 @@ function Main({ session }: { session: Session | null }) {
     setRefreshing(true);
     try {
       const list = await loadRides();
+      fresh.current = true;
       setRides(list);
+      setLoaded(true);
       setOpen((cur) => (cur ? list.find((r) => r.id === cur.id) || cur : cur));
+      const { data } = await supabase.auth.getSession();
+      if (data.session && meNow.current) writeSaved(data.session.user.id, meNow.current, list);
       return list;
     } catch (e) {
       console.log('RIDES ERROR', e instanceof Error ? e.message : String(e));
@@ -97,24 +131,77 @@ function Main({ session }: { session: Session | null }) {
   const reloadMe = useCallback(async () => {
     if (!signedIn.current) return;
     try {
-      setMe(await loadMe());
+      const m = await loadMe();
+      meNow.current = m;
+      setMe(m);
     } catch (e) {
       console.log('ME ERROR', e instanceof Error ? e.message : String(e));
-      setMe(null);
+      // no connection: the copy saved on the phone stays on the screen
+      setMe((cur) => (cur && cur.id ? cur : null));
     }
   }, []);
 
   useEffect(() => {
     if (!userId) {
-      // signed out (or never signed in): back to the guest view
+      // signed out (or never signed in): back to the guest view, and nothing of the account stays on the phone
+      if (lastUser.current) forgetSaved(lastUser.current);
+      lastUser.current = null;
+      meNow.current = undefined;
+      fresh.current = false;
       setMe(GUEST);
       setRides([]);
+      setLoaded(false);
       setOpen(null);
       pushDone.current = false;
       return;
     }
+    lastUser.current = userId;
+    fresh.current = false;
+    let live = true;
+    // what this phone saw last time goes on the screen at once; the server's answer replaces it a moment later
+    readSaved(userId).then((s) => {
+      if (!live || !s || fresh.current) return;
+      if (meNow.current === undefined) {
+        meNow.current = s.me;
+        setMe((cur) => (cur === undefined ? s.me : cur));
+      }
+      setRides(s.rides);
+      setLoaded(true);
+    });
     reloadMe().then(() => refresh());
+    return () => {
+      live = false;
+    };
   }, [userId, reloadMe, refresh]);
+
+  // The tab bar and the swipe move the same row of screens
+  useEffect(() => {
+    if (!pageW) return;
+    const i = TABS.findIndex((t) => t.key === tab);
+    if (Math.abs(pageX.current - i * pageW) < pageW * 0.05) return; // a swipe has already brought the screen here
+    heading.current = i;
+    pager.current?.scrollTo({ x: i * pageW, animated: !reduceMotion() });
+    const done = setTimeout(() => {
+      if (heading.current === i) heading.current = null;
+    }, 600);
+    return () => clearTimeout(done);
+  }, [tab, pageW]);
+  const onPage = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!pageW) return;
+    pageX.current = e.nativeEvent.contentOffset.x;
+    const at = pageX.current / pageW;
+    const i = Math.round(at);
+    if (Math.abs(at - i) > 0.03) return; // between two screens
+    if (heading.current != null) {
+      if (heading.current === i) heading.current = null;
+      return;
+    }
+    const t = TABS[i]?.key;
+    if (t && t !== tab) {
+      haptic.select();
+      setTab(t);
+    }
+  };
 
   // Push token → database, so "confirmed" and "chauffeur on the way" reach this phone.
   // Asked after the first booking exists, when the reason is obvious to the rider.
@@ -168,9 +255,14 @@ function Main({ session }: { session: Session | null }) {
   }, [desktop, tab, open, rides]);
 
   if (me === undefined) {
+    // the outline of the first screen instead of a spinner
     return (
-      <View style={styles.center}>
-        <ActivityIndicator color={C.gold} size="large" />
+      <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top + 24, paddingHorizontal: 20 }} accessibilityLabel="Loading">
+        <Bone w="44%" h={12} />
+        <Bone w="72%" h={34} r={10} style={{ marginTop: 14 }} />
+        <Bone w="100%" h={58} r={29} style={{ marginTop: 26, marginBottom: 28 }} />
+        <RideBones />
+        <RideBones />
       </View>
     );
   }
@@ -262,11 +354,38 @@ function Main({ session }: { session: Session | null }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <Fade key={tab}>
-        {tab === 'home' && <HomeScreen me={me} rides={rides} refreshing={refreshing} onRefresh={refresh} onBook={(p) => setBooking(p || {})} onOpen={setOpen} />}
-        {tab === 'rides' && <RidesScreen rides={rides} refreshing={refreshing} onRefresh={refresh} onOpen={setOpen} onBook={() => setBooking({})} onSignIn={userId ? undefined : () => setSignIn(true)} />}
-        {tab === 'account' && (userId && me.id ? <AccountScreen key={me.id} me={me} onSaved={reloadMe} /> : <GuestAccount onSignIn={() => setSignIn(true)} />)}
-      </Fade>
+      <ScrollView
+        ref={pager}
+        horizontal
+        pagingEnabled
+        bounces={false}
+        directionalLockEnabled
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={onPage}
+        onMomentumScrollEnd={onPage}
+        onLayout={(e) => {
+          setPageW(e.nativeEvent.layout.width);
+          setPageH(e.nativeEvent.layout.height);
+        }}
+        style={{ flex: 1 }}
+      >
+        {/* an array, not a fragment: the browser build wraps every child of a paged row as one page */}
+        {pageW > 0 && pageH > 0
+          ? [
+            <View key="home" style={page}>
+              <HomeScreen me={me} rides={rides} refreshing={refreshing} onRefresh={refresh} onBook={(p) => setBooking(p || {})} onOpen={setOpen} />
+            </View>,
+            <View key="rides" style={page}>
+              <RidesScreen rides={rides} loading={!!userId && !loaded} refreshing={refreshing} onRefresh={refresh} onOpen={setOpen} onBook={() => setBooking({})} onBookAgain={(r) => setBooking(bookAgain(r))} onSignIn={userId ? undefined : () => setSignIn(true)} />
+            </View>,
+            <View key="account" style={page}>
+              {userId && me.id ? <AccountScreen key={me.id} me={me} onSaved={reloadMe} /> : <GuestAccount onSignIn={() => setSignIn(true)} />}
+            </View>,
+          ]
+          : null}
+      </ScrollView>
       {/* the tab bar floats over the content: a glass pill */}
       <View style={[styles.tabs, { bottom: Math.max(insets.bottom - 8, 14) }]} accessibilityRole="tablist">
         <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} />
@@ -276,7 +395,9 @@ function Main({ session }: { session: Session | null }) {
           return (
             <Tap key={t.key} style={styles.tab} to={0.9} feedback={on ? null : 'select'} onPress={() => setTab(t.key)} accessibilityRole="tab" accessibilityLabel={t.key === 'rides' && upcoming > 0 ? `${t.label}, ${upcoming} upcoming` : t.label} accessibilityState={{ selected: on }}>
               <View>
-                <Icon name={t.icon} color={on ? C.goldHi : C.muted} />
+                <Bounce on={on}>
+                  <Icon name={t.icon} color={on ? C.goldHi : C.muted} />
+                </Bounce>
                 {t.key === 'rides' && upcoming > 0 ? (
                   <View style={styles.tabBadge}>
                     <Text style={styles.tabBadgeText}>{upcoming}</Text>

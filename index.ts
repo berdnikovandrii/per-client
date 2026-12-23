@@ -1,5 +1,6 @@
 import { registerRootComponent } from 'expo';
 
+import './src/lib/background'; // the push task must exist before the first screen
 import App from './App';
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

@@ -27,6 +27,25 @@ Shipping needs no terminal: GitHub → Actions → **Ship** → Run workflow (`.
 for the version already in the store. The Apple certificate, the App Store Connect key and the app's values
 (Supabase, Google Places, Meta) live on expo.dev, not in the repository.
 
+## 1.1.0 (2026-12-23): the ride on the lock screen
+
+- A Live Activity (lock screen + Dynamic Island) for the ride that is under way, or the confirmed ride that starts
+  within three hours: the step (CONFIRMED / ON THE WAY / ARRIVED / ON BOARD), the chauffeur and the car, and a
+  countdown to the pickup or to the chauffeur's arrival. Never anything about money. `src/widgets/ride-activity.tsx`
+  (the 'widget' function travels to the extension as text: keep it self-contained and without comments inside),
+  `src/lib/live.ts` (which ride, what it says, when it goes stale), `src/lib/live.web.ts` (website stand-in).
+- A tap opens the ride: `pacificeliterides://ride/<id>` (App.tsx).
+- It is refreshed whenever the rides load. `src/lib/background.ts` also refreshes it when a push with
+  "content-available" wakes the app (expo-task-manager + `enableBackgroundRemoteNotifications`). The server does
+  not send that flag yet — until it does, the lock screen updates when the app is opened, and past its stale
+  time it shows "tap to update" instead of a countdown.
+- New native modules, so this version needs a store build: `expo-widgets`, `@expo/ui`, `expo-task-manager`.
+  Apple side (done 2026-12-23): App Group `group.com.pacificeliterides.app` on both App IDs
+  (`com.pacificeliterides.app`, `com.pacificeliterides.app.ExpoWidgetsTarget`), and build credentials for the
+  extension on expo.dev (saved certificate + profile "PER Client ExpoWidgetsTarget AppStore").
+- Over-the-air updates follow the version (`runtimeVersion: appVersion`): from this commit on they reach 1.1.0
+  only. 1.0.1 keeps the last update it got ("Before your ride" + route map, 2026-12-23).
+
 ## 1.0.1 (2026-11-18): the Noir Concierge design
 
 - Dark theme with one gold accent and serif headings (Cormorant Garamond, lining figures). Colours and the

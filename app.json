@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pacific Elite Rides",
     "slug": "per-client",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -45,13 +45,26 @@
           "imageWidth": 140
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
       "@react-native-community/datetimepicker",
       "expo-web-browser",
       [
         "expo-calendar",
         {
           "calendarPermission": "Pacific Elite Rides adds your booked ride to your calendar when you tap Add to Calendar."
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "groupIdentifier": "group.com.pacificeliterides.app",
+          "enablePushNotifications": false,
+          "widgets": []
         }
       ]
     ],

@@ -11,6 +11,7 @@ import { BlurView } from 'expo-blur';
 import { CormorantGaramond_600SemiBold, useFonts } from '@expo-google-fonts/cormorant-garamond';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
+import * as Linking from 'expo-linking';
 import Constants from 'expo-constants';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -24,6 +25,7 @@ import AccountScreen, { GuestAccount } from './src/screens/account';
 import Icon, { type IconName } from './src/components/icon';
 import { Bone, GoldButton, haptic, Medal, NATIVE, reduceMotion, RideBones, T, Tap } from './src/components/ui';
 import { forgetSaved, readSaved, writeSaved } from './src/lib/saved';
+import { endLiveActivity, rideIdFromLink, syncLiveActivity } from './src/lib/live';
 import { C } from './src/theme';
 import { Column, Dialog, useDesktop } from './src/lib/layout';
 import { Backdrop, DesktopAccount, DesktopHome, DesktopRides, TopNav } from './src/screens/desktop';
@@ -116,6 +118,7 @@ function Main({ session }: { session: Session | null }) {
       fresh.current = true;
       setRides(list);
       setLoaded(true);
+      syncLiveActivity(list); // the ride on the lock screen follows what the server says
       setOpen((cur) => (cur ? list.find((r) => r.id === cur.id) || cur : cur));
       const { data } = await supabase.auth.getSession();
       if (data.session && meNow.current) writeSaved(data.session.user.id, meNow.current, list);
@@ -144,7 +147,10 @@ function Main({ session }: { session: Session | null }) {
   useEffect(() => {
     if (!userId) {
       // signed out (or never signed in): back to the guest view, and nothing of the account stays on the phone
-      if (lastUser.current) forgetSaved(lastUser.current);
+      if (lastUser.current) {
+        forgetSaved(lastUser.current);
+        endLiveActivity(); // nothing of the account stays on the lock screen either
+      }
       lastUser.current = null;
       meNow.current = undefined;
       fresh.current = false;
@@ -244,6 +250,25 @@ function Main({ session }: { session: Session | null }) {
       received.remove();
       app.remove();
     };
+  }, [refresh]);
+
+  // A tap on the ride on the lock screen (pacificeliterides://ride/<id>) opens that ride
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const openLink = (url: string | null) => {
+      const id = rideIdFromLink(url);
+      if (!id) return;
+      refresh().then((list) => {
+        const r = list.find((x) => x.id === id);
+        if (r) {
+          setTab('rides');
+          setOpen(r);
+        }
+      });
+    };
+    Linking.getInitialURL().then(openLink).catch(() => {});
+    const sub = Linking.addEventListener('url', (e) => openLink(e.url));
+    return () => sub.remove();
   }, [refresh]);
 
   // website layout: My rides always shows a ride beside the list — the next one, or the latest

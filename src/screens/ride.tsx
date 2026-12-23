@@ -7,12 +7,14 @@ import * as WebBrowser from 'expo-web-browser';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FlightCard from '../components/flight-card';
 import LiveMap from '../components/live-map';
+import RouteMap, { type RoutePoint } from '../components/route-map';
 import Icon from '../components/icon';
 import { Card, GhostButton, GoldButton, haptic, Label, Pill, reduceMotion, Rise, RouteRail, T, Tap } from '../components/ui';
 import {
   agoLabel, cancelRequest, emailReceipt, isAirportText, money, money2, PHONE, PHONE_TEL, payUrl, rate, receipt, receiptText, REVIEW_URL, rideText,
-  hasArrived, statusOf, timeLabel, whenLabel, type Ride, type RideStatus,
+  hasArrived, routeLine, statusOf, timeLabel, whenLabel, type Ride, type RideStatus,
 } from '../lib/api';
+import { beforeRide, flightTextBody, type BeforeItem } from '../lib/before';
 import { addRideToCalendar, calendarAvailable } from '../lib/calendar';
 import { shareText, webConfirm } from '../lib/layout';
 import { C, SERIF } from '../theme';
@@ -66,6 +68,23 @@ export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embe
   // the arrival time counts only for the leg the ride is on, and not long after it has passed
   const etaLeg = ride.status === 'on_board' ? 'dropoff' : 'pickup';
   const eta = !arrived && car && ride.eta && ride.eta.to === etaLeg && ride.eta.at ? ride.eta : null;
+  // before the ride: what is ready and what the rider can still do; the route on a map until the car is on it
+  const before = beforeRide(ride);
+  const [line, setLine] = useState<RoutePoint[]>([]);
+  const wantsLine = live && !moving && !!ride.dropoff && Platform.OS !== 'web';
+  useEffect(() => {
+    if (!wantsLine) {
+      setLine([]);
+      return;
+    }
+    let on = true;
+    routeLine(ride.id)
+      .then((pts) => on && setLine(pts))
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [wantsLine, ride.id, ride.pickup, ride.dropoff]);
 
   // while the ride is under way: a fresh position every 12 s, and "updated … ago" kept true in between
   const [now, setNow] = useState(() => Date.now());
@@ -244,6 +263,20 @@ export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embe
           </View>
         )}
 
+        {before.length > 0 && (
+          <Rise>
+            <Card style={{ gap: 14 }}>
+              <View style={styles.rowBetween}>
+                <Label>Before your ride</Label>
+                <Text style={T.small}>{before.filter((x) => x.done).length} of {before.length} ready</Text>
+              </View>
+              {before.map((item) => (
+                <BeforeRow key={item.key} item={item} busy={item.action === 'card' && busy === 'card'} onPress={item.action === 'card' ? addCard : item.action === 'flight' && Platform.OS !== 'web' ? () => open(`sms:${PHONE_TEL}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(flightTextBody(whenLabel(ride.ride_datetime)))}`) : undefined} />
+              ))}
+            </Card>
+          </Rise>
+        )}
+
         {car ? (
           <Rise>
             <Card gold style={{ gap: 14 }}>
@@ -325,6 +358,7 @@ export default function RideScreen({ ride, onClose, onChanged, onBookAgain, embe
                 ) : null}
               </View>
             </View>
+            {line.length > 1 ? <RouteMap points={line} /> : null}
             {ride.passenger || (ride.trip_type === 'Round trip' && ride.return_datetime) || (ride.trip_type === 'Hourly' && ride.hours) ? (
               <View style={styles.facts}>
                 {ride.passenger ? <Fact label="Passenger" value={ride.passenger} /> : null}
@@ -567,6 +601,27 @@ function Place({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** One line of "Before your ride": a gold tick when it is ready, an empty ring when it is not; a line the rider can
+ *  do something about is a button with an arrow. */
+function BeforeRow({ item, onPress, busy }: { item: BeforeItem; onPress?: () => void; busy?: boolean }) {
+  const row = (
+    <View style={styles.beforeRow}>
+      <View style={[styles.ring, item.done && styles.ringDone]}>{item.done ? <Icon name="check" size={14} color={C.onGold} stroke={2.6} /> : null}</View>
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text style={[styles.beforeTitle, !item.done && onPress ? { color: C.goldHi } : null]}>{item.title}</Text>
+        {item.sub ? <Text style={styles.hint}>{item.sub}</Text> : null}
+      </View>
+      {onPress ? <Icon name="chevron" size={18} color={C.goldHi} /> : null}
+    </View>
+  );
+  if (!onPress) return <View accessibilityLabel={`${item.title}${item.done ? ', ready' : ''}`}>{row}</View>;
+  return (
+    <Tap onPress={onPress} disabled={busy} accessibilityRole="button" accessibilityLabel={item.title} style={busy ? { opacity: 0.5 } : undefined}>
+      {row}
+    </Tap>
+  );
+}
+
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.fact}>
@@ -611,6 +666,10 @@ const styles = StyleSheet.create({
   hintCenter: { fontSize: 12, lineHeight: 17, color: C.muted, textAlign: 'center' },
   avatar: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: C.raised, borderWidth: 1, borderColor: 'rgba(200,168,95,0.5)' },
   avatarText: { ...SERIF, fontSize: 26, lineHeight: 30, color: C.goldHi },
+  beforeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 34 },
+  ring: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: C.lineHi },
+  ringDone: { backgroundColor: C.goldHi, borderColor: C.goldHi },
+  beforeTitle: { fontSize: 15.5, fontWeight: '600', color: C.ink },
   num: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: C.goldSoft },
   numText: { fontSize: 13, fontWeight: '600', color: C.goldHi },
   meetLine: { flex: 1, fontSize: 14, lineHeight: 20, color: '#E9E5DC' },

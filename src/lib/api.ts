@@ -292,6 +292,35 @@ export function statusOf(r: Ride) {
 export const isUpcoming = (r: Ride, now = Date.now()) =>
   r.status !== 'cancelled' && r.status !== 'completed' && (!r.ride_datetime || new Date(r.ride_datetime).getTime() > now - 3 * 3_600_000);
 
+/** Google's encoded polyline → points for the map. */
+export function decodeLine(line: string): { latitude: number; longitude: number }[] {
+  const out: { latitude: number; longitude: number }[] = [];
+  let i = 0, lat = 0, lng = 0;
+  const next = () => {
+    let shift = 0, value = 0, b = 0;
+    do {
+      b = line.charCodeAt(i++) - 63;
+      value |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && i < line.length + 1);
+    return value & 1 ? ~(value >> 1) : value >> 1;
+  };
+  while (i < line.length) {
+    lat += next();
+    lng += next();
+    out.push({ latitude: lat / 1e5, longitude: lng / 1e5 });
+  }
+  return out;
+}
+
+/** The line of the ride's route for the map (the route-line function in the CRM repo). [] when there is none:
+ *  no drop-off, a guest, no connection. */
+export async function routeLine(rideId: number): Promise<{ latitude: number; longitude: number }[]> {
+  const { data, error } = await supabase.functions.invoke('route-line', { body: { rideId } });
+  if (error || !data || typeof data.line !== 'string' || !data.line) return [];
+  return decodeLine(data.line);
+}
+
 export const isAirportText = (t?: string | null) => /airport|\(san\)|\(lax\)|\bcbx\b/i.test(t || '');
 
 /** Ride details as plain text — for the share sheet and the calendar note. */

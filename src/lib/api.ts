@@ -107,6 +107,8 @@ export type Booking = {
   passenger_name?: string;
   passenger_phone?: string;
   extras?: string[];
+  /** one entry per child who needs a seat: the age ("4 y", "8 mo") and the seat we bring */
+  child_seats?: { age: string; seat: string }[];
   /** a friend's invite code (first booking only) */
   ref?: string;
 };

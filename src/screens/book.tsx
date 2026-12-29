@@ -14,6 +14,7 @@ import { trackBooking } from '../lib/analytics';
 import { book, money, PHONE, type Booking, type Me } from '../lib/api';
 import { BY_HAND_FROM, estimate, INCLUDED, isAirportPlace, suvsFor, VEHICLES, type VehicleKey } from '../lib/estimate';
 import { CAR_PHOTO } from '../lib/photos';
+import { parseAges, seatsSentence } from '../lib/child-seats';
 import { supabase } from '../lib/supabase';
 import Login from './login';
 import { C, SERIF } from '../theme';
@@ -24,7 +25,8 @@ export type Prefill = { pickup?: string; dropoff?: string; tripType?: Booking['t
 // It is offered only when a pickup is at an airport, and its price is part of the price the rider sees.
 const GREET = 'Meet & greet at baggage claim (+$25)';
 const GREET_FEE = 25;
-const EXTRAS = ['Child seat', GREET, 'Extra luggage', 'Pet on board'];
+const SEAT = 'Child seat';
+const EXTRAS = [SEAT, GREET, 'Extra luggage', 'Pet on board'];
 
 const TRIPS: Booking['trip_type'][] = ['One way', 'Round trip', 'Hourly'];
 const isAirport = isAirportPlace;
@@ -53,6 +55,9 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
   const [refCode, setRefCode] = useState('');
   const [flight, setFlight] = useState('');
   const [note, setNote] = useState('');
+  // "Child seat" is ticked: the ages, so the chauffeur brings the right seat for each child (2026-12-28)
+  const [kidAges, setKidAges] = useState('');
+  const kids = extras.includes(SEAT) ? parseAges(kidAges) : [];
   const [name, setName] = useState(me.name || '');
   const [phone, setPhone] = useState(me.phone || '');
   const [busy, setBusy] = useState(false);
@@ -119,6 +124,7 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
     if (tripType !== 'Hourly' && !dropoff.trim()) return setError('Where are you going?');
     if (fromWall(when).getTime() < Date.now() + 30 * 60_000) return setError(`For a ride this soon please call us at ${PHONE}.`);
     if (tripType === 'Round trip' && back.getTime() <= when.getTime()) return setError('The return must be after the pickup.');
+    if (extras.includes(SEAT) && !kids.length) return setError('Please add the age of each child who needs a seat, so we bring the right one.');
     if (!name.trim()) return setError('Please add your name.');
     if (phone.replace(/\D/g, '').length < 10) return setError('Please add your mobile number, so the chauffeur can reach you.');
     if (forOther && !passengerName.trim()) return setError("Please add the passenger's name.");
@@ -147,6 +153,7 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
         passenger_name: forOther ? passengerName.trim() : '',
         passenger_phone: forOther ? passengerPhone.trim() : '',
         extras,
+        child_seats: kids,
         ref: first ? refCode.trim() : '',
       });
       haptic.success();
@@ -313,6 +320,13 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
             })}
           </View>
         </View>
+
+        {extras.includes(SEAT) ? (
+          <View style={{ gap: 6 }}>
+            <Field label="Ages of the children who need a seat" value={kidAges} onChangeText={setKidAges} placeholder="e.g. 4, 7 — or 8 months" autoCorrect={false} />
+            <Text style={T.small}>{kids.length ? `We will bring: ${seatsSentence(kids)}.` : 'One age per child. We bring the right seat for each.'}</Text>
+          </View>
+        ) : null}
 
         {airport ? <Field label="Flight number" value={flight} onChangeText={(t) => setFlight(t.toUpperCase())} placeholder="e.g. UA444 — we track delays" autoCapitalize="characters" autoCorrect={false} /> : null}
         <Field label="Note for the chauffeur" value={note} onChangeText={setNote} placeholder="Luggage, child seat, gate code…" multiline />

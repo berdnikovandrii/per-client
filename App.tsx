@@ -21,6 +21,7 @@ import HomeScreen from './src/screens/home';
 import RidesScreen from './src/screens/rides';
 import RideScreen from './src/screens/ride';
 import BookScreen, { type Prefill } from './src/screens/book';
+import { card2027 } from './src/lib/estimate';
 import AccountScreen, { GuestAccount } from './src/screens/account';
 import Icon, { type IconName } from './src/components/icon';
 import { Bone, GoldButton, haptic, Medal, NATIVE, reduceMotion, RideBones, T, Tap } from './src/components/ui';
@@ -343,6 +344,7 @@ function Main({ session }: { session: Session | null }) {
               me={me}
               prefill={form.prefill}
               first={rides.length === 0}
+              y27={card2027(rides)}
               onClose={() => {}}
               onBooked={(id) => {
                 setForm((f) => ({ key: f.key + 1, prefill: {} }));
@@ -442,6 +444,7 @@ function Main({ session }: { session: Session | null }) {
             me={me}
             prefill={booking}
             first={rides.length === 0}
+              y27={card2027(rides)}
             onClose={() => setBooking(null)}
             onBooked={() => {
               setBooking(null);

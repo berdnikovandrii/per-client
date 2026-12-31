@@ -38,7 +38,7 @@ function defaultWhen() {
   return d;
 }
 
-export default function BookScreen({ me, prefill, first, embedded, onClose, onBooked }: { me: Me; prefill?: Prefill; /** no rides yet: offer the invite-code field */ first?: boolean; /** the form sits in a card on the page (website layout): no Close */ embedded?: boolean; onClose: () => void; onBooked: (id: number) => void }) {
+export default function BookScreen({ me, prefill, first, y27, embedded, onClose, onBooked }: { me: Me; prefill?: Prefill; /** the 2027 zone prices for this rider (card2027) */ y27?: boolean; /** no rides yet: offer the invite-code field */ first?: boolean; /** the form sits in a card on the page (website layout): no Close */ embedded?: boolean; onClose: () => void; onBooked: (id: number) => void }) {
   const [tripType, setTripType] = useState<Booking['trip_type']>(prefill?.tripType || 'One way');
   const [pickup, setPickup] = useState(prefill?.pickup || '');
   const [dropoff, setDropoff] = useState(prefill?.dropoff || '');
@@ -82,8 +82,8 @@ export default function BookScreen({ me, prefill, first, embedded, onClose, onBo
   const minHours = vehicle === 'Sprinter' ? 4 : 2;
   const shownHours = Math.max(minHours, hours);
   const est = useMemo(
-    () => estimate({ pickup, dropoff, stops, tripType, hours: tripType === 'Hourly' ? shownHours : null, vehicle, passengers }),
-    [pickup, dropoff, stops, tripType, shownHours, vehicle, passengers]
+    () => estimate({ pickup, dropoff, stops, tripType, hours: tripType === 'Hourly' ? shownHours : null, vehicle, passengers, y27 }),
+    [pickup, dropoff, stops, tripType, shownHours, vehicle, passengers, y27]
   );
   // What a group is told under "Passengers" (Andrii, 2026-12-08) — the same words as the website form
   const airportGroup = [pickup, dropoff, ...stops].some(isAirportPlace);

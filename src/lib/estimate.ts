@@ -1,7 +1,7 @@
 // What the rider sees as the price before sending the request. Same rate card as the website and the CRM
 // (src/lib/pricing.ts is a copy of the CRM file — keep them in sync). The app knows no drive time, so a ride
 // that is not SAN / LAX / hourly gets no number here: dispatch sends a custom quote.
-import { suggestTripPrice } from './pricing';
+import { OLD_PRICE_UNTIL, suggestTripPrice, SWITCH_2027 } from './pricing';
 
 export type VehicleKey = 'SUV' | 'Sprinter';
 export const VEHICLES: { key: VehicleKey; name: string; seats: number; line: string; crm: string }[] = [
@@ -10,6 +10,15 @@ export const VEHICLES: { key: VehicleKey; name: string; seats: number; line: str
 ];
 
 export type Estimate = { amount: number | null; title: string; basis: string };
+
+/** Which zone prices this rider sees: the 2027 ones from January 1 — except a rider who already has a price from us
+ *  (a ride requested before 2027 with a price on it), who keeps the 2026 ones until March 1 (Andrii, 2026-12-08).
+ *  The quote email and the voice assistant decide the same way. */
+export function card2027(rides: { price: number | null; created_at: string }[], now = Date.now()): boolean {
+  if (now < SWITCH_2027) return false;
+  if (now >= OLD_PRICE_UNTIL) return true;
+  return !rides.some((r) => r.price != null && new Date(r.created_at).getTime() < SWITCH_2027);
+}
 
 /** An airport (or the CBX bridge to the Tijuana airport) anywhere in the address. */
 export const isAirportPlace = (t: string) => /airport|\(san\)|\(lax\)|\bcbx\b/i.test(t || '');
@@ -30,6 +39,8 @@ export function estimate(o: {
   hours: number | null;
   vehicle: VehicleKey;
   passengers: number;
+  /** the 2027 zone prices (card2027) */
+  y27?: boolean;
 }): Estimate | null {
   const custom = (basis: string): Estimate => ({ amount: null, title: 'Custom quote', basis });
 
@@ -56,6 +67,7 @@ export function estimate(o: {
     stops: o.stops.filter((x) => x.trim()),
     tripType: o.tripType,
     hours: o.hours,
+    y27: o.y27,
   });
   if (!s) return custom('This route is priced individually. We reply with the exact price, usually within 15 minutes.');
   return {
@@ -65,4 +77,5 @@ export function estimate(o: {
   };
 }
 
-export const INCLUDED = 'Fuel and tolls included · gratuity not included · card payments +3.5%';
+// Never "gratuity not included" (Andrii's rule): only "optional", or nothing.
+export const INCLUDED = 'Fuel and tolls included · gratuity optional · card payments +3.5%';
